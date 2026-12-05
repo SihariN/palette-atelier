@@ -2,6 +2,7 @@
 "use client";
 
 import { ImageIcon, X } from "lucide-react";
+import Image from "next/image";
 
 type ImagePreviewProps = {
   imageUrl: string;
@@ -17,11 +18,14 @@ export default function ImagePreview({
   return (
     <div className="relative overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--surface)]">
       <div className="relative flex min-h-[280px] items-center justify-center bg-[#F5F1EA] p-4">
-        <image>
+        <Image
           src={imageUrl}
-          alt=&quot;Uploaded inspiration&quot;
-          className=&quot;max-h-[420px] max-w-full rounded-xl object-contain&quot;
-        </image>
+          alt="Uploaded inspiration"
+          width={800}
+          height={600}
+          unoptimized
+          className="max-h-[420px] max-w-full rounded-xl object-contain"
+        />
 
         <button
           onClick={onRemove}

@@ -22,11 +22,19 @@ import {
   ArrowUp,
   ArrowDown,
   ArrowDownToLine,
+  Save,
 } from "lucide-react";
 import PropertiesPanel from "./PropertiesPanel";
 import CanvasContextToolbar from "./CanvasContextToolbar";
 import StickerLibrary from "./stickers/StickerLibrary";
 import type { StickerItem } from "./stickers/stickerData";
+import {
+  downloadProjectImage,
+  getProject,
+  saveProject,
+  uploadProjectImage,
+} from "@/lib/projects";
+import { useSearchParams } from "next/navigation";
 
 const CANVAS_WIDTH = 760;
 const CANVAS_HEIGHT = 540;
@@ -124,6 +132,13 @@ function getLayerIcon(type: string) {
 }
 
 export default function CanvasWorkspace() {
+  const loadedProjectIdRef = useRef<string | null>(null);
+  const searchParams = useSearchParams();
+  const requestedProjectId = searchParams.get("projectId");
+  const [projectName, setProjectName] = useState("Untitled Design");
+  const [projectId, setProjectId] = useState<string | null>(null);
+  const [isSaving, setIsSaving] = useState(false);
+  const [saveMessage, setSaveMessage] = useState("");
   const elementRef = useRef<HTMLCanvasElement | null>(null);
   const canvasRef = useRef<FabricCanvas | null>(null);
   const imageInputRef = useRef<HTMLInputElement | null>(null);
@@ -424,25 +439,22 @@ export default function CanvasWorkspace() {
     const canvas = canvasRef.current;
     if (!canvas) return;
 
-    let objectUrl: string | null = null;
-
     try {
       const { FabricImage } = await import("fabric");
 
-      // Give the SVG explicit dimensions so the browser can determine
-      // its intrinsic size reliably.
+      // Give the SVG explicit dimensions.
       const svgWithDimensions = sticker.svg.replace(
         "<svg ",
         '<svg width="120" height="120" '
       );
 
-      const svgBlob = new Blob([svgWithDimensions], {
-        type: "image/svg+xml;charset=utf-8",
-      });
+      // Use a persistent data URL instead of a temporary Blob URL.
+      const svgDataUrl = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(
+        svgWithDimensions
+      )}`;
 
-      objectUrl = URL.createObjectURL(svgBlob);
+      const image = await FabricImage.fromURL(svgDataUrl);
 
-      const image = await FabricImage.fromURL(objectUrl);
       image.set("isSticker", true);
 
       const maxSize = 140;
@@ -479,12 +491,9 @@ export default function CanvasWorkspace() {
     } catch (error) {
       console.error("Unable to add sticker:", error);
       alert("Something went wrong while adding the sticker.");
-    } finally {
-      if (objectUrl) {
-        URL.revokeObjectURL(objectUrl);
-      }
     }
   }
+
 
   // Upload and centre an image.
   async function handleImageUpload(
@@ -672,6 +681,241 @@ export default function CanvasWorkspace() {
     setLayers([]);
   }
 
+
+
+  const handleSave = async () => {
+    const canvas = canvasRef.current;
+
+    if (!canvas) {
+      setSaveMessage("Canvas is not ready yet.");
+      return;
+    }
+
+    const trimmedName = projectName.trim() || "Untitled Design";
+
+    setIsSaving(true);
+    setSaveMessage("");
+
+    try {
+      // Convert the current Fabric canvas into serializable JSON.
+      const canvasData = canvas.toObject();
+      const canvasObjects = canvas.getObjects();
+
+      // Preserve the original data temporarily when creating a new project.
+      // This gives us a project ID before uploading images.
+      let currentProjectId = projectId;
+
+      if (!currentProjectId) {
+        const initialProject = await saveProject({
+          name: trimmedName,
+          designData: canvasData as Record<string, unknown>,
+        });
+
+        currentProjectId = initialProject.id;
+        setProjectId(initialProject.id);
+      }
+
+      // Process canvas objects and move uploaded images into Storage.
+      canvasData.objects = await Promise.all(
+        canvasData.objects.map(
+          async (objectData: Record<string, unknown>, index: number) => {
+            const fabricObject = canvasObjects[index] as FabricObject & {
+              isSticker?: boolean;
+              atelierStoragePath?: string;
+            };
+
+            const metadata = layerMetadata.current.get(fabricObject);
+
+            const isSticker = fabricObject.isSticker ?? false;
+
+            const result: Record<string, unknown> = {
+              ...objectData,
+              atelierId: metadata?.id,
+              atelierName: metadata?.name,
+              isSticker,
+            };
+
+            // Stickers remain embedded because they are small SVG assets.
+            if (fabricObject.type === "image" && !isSticker) {
+              const existingPath =
+                fabricObject.atelierStoragePath ??
+                (typeof objectData.atelierStoragePath === "string"
+                  ? objectData.atelierStoragePath
+                  : null);
+
+              if (existingPath) {
+                // Reuse the existing Storage file.
+                result.atelierStoragePath = existingPath;
+                delete result.src;
+              } else if (
+                typeof objectData.src === "string" &&
+                objectData.src.startsWith("data:image/")
+              ) {
+                // Upload a new image to private Supabase Storage.
+                const storagePath = await uploadProjectImage(
+                  currentProjectId,
+                  objectData.src
+                );
+
+                fabricObject.atelierStoragePath = storagePath;
+
+                result.atelierStoragePath = storagePath;
+
+                // Avoid storing the Base64 image in the database.
+                delete result.src;
+              }
+            }
+
+            return result;
+          }
+        )
+      );
+
+      // Save the final canvas JSON with Storage references.
+      const savedProject = await saveProject({
+        id: currentProjectId,
+        name: trimmedName,
+        designData: canvasData as Record<string, unknown>,
+      });
+
+      setProjectId(savedProject.id);
+      setProjectName(savedProject.name);
+      setSaveMessage("Your design has been saved!");
+    } catch (error) {
+      console.error("Project save error:", error);
+
+      setSaveMessage(
+        error instanceof Error
+          ? error.message
+          : "Something went wrong while saving."
+      );
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  const handleLoad = useCallback(async (id: string) => {
+    const canvas = canvasRef.current;
+
+    if (!canvas) {
+      setSaveMessage("Canvas is not ready yet.");
+      return;
+    }
+
+    setSaveMessage("");
+
+    try {
+      const project = await getProject(id);
+
+      const savedDesign = project.design_data as {
+        objects?: Record<string, unknown>[];
+      };
+
+      const savedObjects = Array.isArray(savedDesign.objects)
+        ? savedDesign.objects
+        : [];
+
+      // Prepare the saved canvas data before loading it into Fabric.
+      const designToLoad = {
+        ...project.design_data,
+        objects: await Promise.all(
+          savedObjects.map(async (objectData) => {
+            const storagePath = objectData.atelierStoragePath;
+
+            // Images saved in Supabase Storage need their source restored.
+            if (typeof storagePath === "string") {
+              const imageDataUrl =
+                await downloadProjectImage(storagePath);
+
+              return {
+                ...objectData,
+                src: imageDataUrl,
+              };
+            }
+
+            // Older images and stickers already have their sources embedded.
+            return objectData;
+          })
+        ),
+      };
+
+      // Restore the Fabric canvas using the prepared image sources.
+      await canvas.loadFromJSON(designToLoad);
+
+      const restoredObjects = canvas.getObjects();
+
+      // Restore our custom layer metadata and Storage paths.
+      restoredObjects.forEach((object, index) => {
+        const savedObject = savedObjects[index];
+
+        if (!savedObject) return;
+
+        const objectId = savedObject.atelierId;
+        const name = savedObject.atelierName;
+
+        if (
+          typeof objectId === "string" &&
+          typeof name === "string"
+        ) {
+          layerMetadata.current.set(object, {
+            id: objectId,
+            name,
+          });
+        }
+
+        if (typeof savedObject.isSticker === "boolean") {
+          (
+            object as FabricObject & { isSticker?: boolean }
+          ).isSticker = savedObject.isSticker;
+        }
+
+        // Keep the Storage path on the Fabric object so future saves
+        // reuse the existing uploaded file.
+        if (typeof savedObject.atelierStoragePath === "string") {
+          (
+            object as FabricObject & {
+              atelierStoragePath?: string;
+            }
+          ).atelierStoragePath = savedObject.atelierStoragePath;
+        }
+      });
+
+      canvas.renderAll();
+
+      setProjectId(project.id);
+      setProjectName(project.name);
+      setSelectedObject(null);
+      setHasSelection(false);
+
+      syncLayers(canvas);
+
+      setSaveMessage("Your design has been loaded!");
+    } catch (error) {
+      console.error("Project loading error:", error);
+
+      setSaveMessage(
+        error instanceof Error
+          ? error.message
+          : "Something went wrong while loading."
+      );
+    } 
+  }, [syncLayers]);
+
+
+  useEffect(() => {
+    if (!ready || !requestedProjectId) return;
+
+    if (loadedProjectIdRef.current === requestedProjectId) {
+      return;
+    }
+
+    // Mark it before starting the async operation.
+    // This prevents React Strict Mode from starting it twice.
+    loadedProjectIdRef.current = requestedProjectId;
+
+    handleLoad(requestedProjectId);
+  }, [ready, requestedProjectId, handleLoad]);
+
   return (
     <div
       className="space-y-5"
@@ -756,9 +1000,17 @@ export default function CanvasWorkspace() {
         <div className="min-w-0 overflow-hidden rounded-2xl border border-[#E8E5DC] bg-[#F0EEE7] soft-shadow">
           <div className="flex items-center justify-between border-b border-[#E4E1D8] bg-[#FFFEFA] px-5 py-3">
             <div>
-              <p className="text-sm font-semibold text-[#45483F]">
-                Untitled Design
-              </p>
+              
+              <input
+                type="text"
+                value={projectName}
+                onChange={(event) => setProjectName(event.target.value)}
+                placeholder="Untitled Design"
+                maxLength={60}
+                aria-label="Project name"
+                className="w-full max-w-[260px] rounded-md border border-transparent bg-transparent px-1 py-1 text-sm font-semibold text-[#45483F] outline-none transition hover:border-[#E8E5DC] focus:border-[#89947A]"
+              />
+
               <p className="mt-0.5 text-xs text-[#929083]">
                 {CANVAS_WIDTH} × {CANVAS_HEIGHT} px
               </p>
@@ -767,6 +1019,23 @@ export default function CanvasWorkspace() {
             <span className="rounded-full bg-[#E8ECDF] px-3 py-1 text-xs font-medium text-[#657257]">
               {ready ? "Canvas ready" : "Loading canvas..."}
             </span>
+
+            <button
+              type="button"
+              onClick={handleSave}
+              disabled={!ready || isSaving}
+              className="inline-flex items-center gap-2 rounded-full bg-[#89947A] px-4 py-2 text-xs font-semibold text-white transition hover:bg-[#758267] disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              <Save size={15} />
+              {isSaving ? "Saving..." : "Save design"}
+            </button>
+
+            {saveMessage && (
+              <p className="text-xs text-[#758267]" role="status">
+                {saveMessage}
+              </p>
+            )}
+
           </div>
 
           <div className="studio-grid overflow-auto p-5 sm:p-8">

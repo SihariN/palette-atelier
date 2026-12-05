@@ -1,3 +1,4 @@
+import { Suspense } from "react";
 import CanvasWorkspace from "@/components/canvas/CanvasWorkspace";
 
 export default function CanvasPage() {
@@ -18,7 +19,15 @@ export default function CanvasPage() {
         </p>
       </div>
 
-      <CanvasWorkspace />
+      <Suspense
+        fallback={
+          <div className="flex min-h-[400px] items-center justify-center text-sm text-[#858579]">
+            Preparing your creative workspace...
+          </div>
+        }
+      >
+        <CanvasWorkspace />
+      </Suspense>
     </div>
   );
 }

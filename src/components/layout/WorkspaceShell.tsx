@@ -12,6 +12,7 @@ import {
   Library,
   LogOut,
   Menu,
+  FolderHeart,
   Palette,
   PanelsTopLeft,
   Paintbrush,
@@ -47,6 +48,11 @@ const navigation = [
         name: "Canvas Editor",
         href: "/atelier/canvas",
         icon: Paintbrush,
+      },
+      {
+        name: "My Creations",
+        href: "/atelier/creations",
+        icon: FolderHeart,
       },
       {
         name: "Accessibility",
