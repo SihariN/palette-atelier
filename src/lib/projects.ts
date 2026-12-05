@@ -3,6 +3,7 @@ import { createClient } from "@/lib/supabase/client";
 
 export type Project = {
   id: string;
+  project_type: "canvas" | "moodboard";
   user_id: string;
   name: string;
   description: string | null;
@@ -16,6 +17,7 @@ type SaveProjectInput = {
   id?: string;
   name: string;
   designData: Record<string, unknown>;
+  projectType?: "canvas" | "moodboard";
 };
 
 /**
@@ -26,6 +28,7 @@ export async function saveProject({
   id,
   name,
   designData,
+  projectType = "canvas",
 }: SaveProjectInput): Promise<Project> {
   const supabase = createClient();
 
@@ -46,6 +49,7 @@ export async function saveProject({
         .update({
           name,
           design_data: designData,
+          project_type: projectType,
         })
         .eq("id", id)
         .eq("user_id", user.id)
@@ -57,6 +61,7 @@ export async function saveProject({
           user_id: user.id,
           name,
           design_data: designData,
+          project_type: projectType,
         })
         .select()
         .single();

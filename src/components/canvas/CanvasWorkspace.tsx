@@ -332,6 +332,58 @@ export default function CanvasWorkspace() {
     };
   }, [syncLayers]);
 
+
+  // Keep the Fabric canvas visually responsive without changing
+  // its original design dimensions or export resolution.
+  useEffect(() => {
+    if (!ready) return;
+
+    const canvas = canvasRef.current;
+    const container = canvasContainerRef.current?.parentElement;
+
+    if (!canvas || !container) return;
+
+    const resizeCanvas = () => {
+      const availableWidth = container.clientWidth;
+
+      const scale = Math.min(
+        1,
+        availableWidth / CANVAS_WIDTH
+      );
+
+      canvas.setDimensions(
+        {
+          width: CANVAS_WIDTH * scale,
+          height: CANVAS_HEIGHT * scale,
+        },
+        { cssOnly: true }
+      );
+
+      canvas.requestRenderAll();
+    };
+
+    const observer = new ResizeObserver(resizeCanvas);
+
+    observer.observe(container);
+
+    // Apply the correct size immediately.
+    resizeCanvas();
+
+    return () => {
+      observer.disconnect();
+
+      // Restore the original display dimensions.
+      canvas.setDimensions(
+        {
+          width: CANVAS_WIDTH,
+          height: CANVAS_HEIGHT,
+        },
+        { cssOnly: true }
+      );
+    };
+  }, [ready]);
+
+
   // Add text in the centre of the canvas.
   async function handleAddText(preset: TextPreset = "body") {
     const canvas = canvasRef.current;
@@ -1170,7 +1222,7 @@ export default function CanvasWorkspace() {
           <div className="studio-grid overflow-auto p-5 sm:p-8">
             <div
               ref={canvasContainerRef}
-              className="relative mx-auto w-fit rounded-sm bg-white shadow-[0_8px_35px_rgba(65,59,47,0.12)]"
+              className="relative mx-auto w-fit max-w-full rounded-sm bg-white shadow-[0_8px_35px_rgba(65,59,47,0.12)]"
             >
               <canvas ref={elementRef} />
 

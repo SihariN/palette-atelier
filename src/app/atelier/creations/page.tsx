@@ -14,6 +14,7 @@ import {
   ArrowRight,
   Trash2,
   X,
+  LayoutGrid,
 } from "lucide-react";
 
 export default function CreationsPage() {
@@ -105,7 +106,7 @@ const handleDeleteProject = async () => {
           </h2>
 
           <p className="mx-auto mt-2 max-w-md text-sm leading-6 text-[#858579]">
-            Once you save a design in Canvas Editor, it will appear here.
+            Once you save a design in Canvas Editor or create a moodboard, it will appear here.
           </p>
 
           <button
@@ -125,11 +126,19 @@ const handleDeleteProject = async () => {
               className="group overflow-hidden rounded-2xl border border-[#E8E5DC] bg-[#FFFEFA] shadow-[0_4px_18px_rgba(65,59,47,0.04)] transition hover:-translate-y-1 hover:shadow-[0_10px_28px_rgba(65,59,47,0.09)]"
             >
               <div className="flex aspect-[16/10] items-center justify-center bg-[#F0EEE7]">
-                <Palette
-                  size={38}
-                  strokeWidth={1.3}
-                  className="text-[#A3A28F] transition group-hover:scale-110"
-                />
+                {project.project_type === "moodboard" ? (
+                  <LayoutGrid
+                    size={38}
+                    strokeWidth={1.3}
+                    className="text-[#B7939D] transition group-hover:scale-110"
+                  />
+                ) : (
+                  <Palette
+                    size={38}
+                    strokeWidth={1.3}
+                    className="text-[#A3A28F] transition group-hover:scale-110"
+                  />
+                )}
               </div>
 
               <div className="p-5">
@@ -162,11 +171,17 @@ const handleDeleteProject = async () => {
                   <button
                     type="button"
                     onClick={() =>
-                      router.push(`/atelier/canvas?projectId=${project.id}`)
+                      router.push(
+                        project.project_type === "moodboard"
+                          ? `/atelier/moodboards/editor?projectId=${project.id}`
+                          : `/atelier/canvas?projectId=${project.id}`
+                      )
                     }
                     className="flex items-center gap-2 text-xs font-medium text-[#89947A] transition hover:text-[#657354]"
                   >
-                    Open design
+                    {project.project_type === "moodboard"
+                      ? "Open moodboard"
+                      : "Open design"}
                     <ArrowRight
                       size={15}
                       className="transition group-hover:translate-x-1"
