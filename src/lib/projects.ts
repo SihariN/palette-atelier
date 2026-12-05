@@ -102,11 +102,16 @@ export async function getUserProjects(): Promise<Project[]> {
 /**
  * Delete a project belonging to the signed-in user.
  */
+/**
+ * Delete a project and its associated uploaded images.
+ */
 export async function deleteProject(id: string): Promise<void> {
   const supabase = createClient();
 
-  const { data: { user }, error: userError } =
-    await supabase.auth.getUser();
+  const {
+    data: { user },
+    error: userError,
+  } = await supabase.auth.getUser();
 
   if (userError) throw userError;
 
@@ -114,13 +119,53 @@ export async function deleteProject(id: string): Promise<void> {
     throw new Error("You must be signed in to delete a project.");
   }
 
-  const { error } = await supabase
+  // Verify that the project belongs to the signed-in user.
+  const { data: project, error: projectError } = await supabase
+    .from("projects")
+    .select("id")
+    .eq("id", id)
+    .eq("user_id", user.id)
+    .single();
+
+  if (projectError) throw projectError;
+
+  if (!project) {
+    throw new Error("Project not found.");
+  }
+
+  // Find all uploaded images inside this project's Storage folder.
+  const projectFolder = `${user.id}/${id}`;
+
+  const { data: files, error: listError } = await supabase.storage
+    .from("project-assets")
+    .list(projectFolder, {
+      limit: 1000,
+      offset: 0,
+    });
+
+  if (listError) throw listError;
+
+  // Remove files, not folder entries.
+  const filePaths = (files ?? [])
+    .filter((file) => file.id !== null)
+    .map((file) => `${projectFolder}/${file.name}`);
+
+  if (filePaths.length > 0) {
+    const { error: storageError } = await supabase.storage
+      .from("project-assets")
+      .remove(filePaths);
+
+    if (storageError) throw storageError;
+  }
+
+  // Finally, delete the project record.
+  const { error: deleteError } = await supabase
     .from("projects")
     .delete()
     .eq("id", id)
     .eq("user_id", user.id);
 
-  if (error) throw error;
+  if (deleteError) throw deleteError;
 }
 
 

@@ -23,6 +23,9 @@ import {
   ArrowDown,
   ArrowDownToLine,
   Save,
+  Download,
+  FileImage,
+  FileText,
 } from "lucide-react";
 import PropertiesPanel from "./PropertiesPanel";
 import CanvasContextToolbar from "./CanvasContextToolbar";
@@ -139,6 +142,7 @@ export default function CanvasWorkspace() {
   const [projectId, setProjectId] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
   const [saveMessage, setSaveMessage] = useState("");
+  const [isExportMenuOpen, setIsExportMenuOpen] = useState(false);
   const elementRef = useRef<HTMLCanvasElement | null>(null);
   const canvasRef = useRef<FabricCanvas | null>(null);
   const imageInputRef = useRef<HTMLInputElement | null>(null);
@@ -794,6 +798,78 @@ export default function CanvasWorkspace() {
     }
   };
 
+  // Export the current canvas as PNG, JPEG or PDF.
+  async function handleExport(format: "png" | "jpeg" | "pdf") {
+    const canvas = canvasRef.current;
+
+    if (!canvas) {
+      setSaveMessage("Canvas is not ready yet.");
+      return;
+    }
+
+    const filename =
+      projectName
+        .trim()
+        .replace(/[<>:"/\\|?*\x00-\x1F]/g, "")
+        .replace(/\s+/g, "-")
+        .slice(0, 60) || "untitled-design";
+
+    try {
+      // Make sure the latest canvas changes are rendered.
+      canvas.renderAll();
+
+      // PDF uses a PNG image; PNG and JPEG use their own formats.
+      const imageData = canvas.toDataURL({
+        format: format === "jpeg" ? "jpeg" : "png",
+        quality: 0.95,
+        multiplier: 2,
+      });
+
+      if (format === "pdf") {
+        const { jsPDF } = await import("jspdf");
+
+        const pdf = new jsPDF({
+          orientation: "landscape",
+          unit: "px",
+          format: [CANVAS_WIDTH, CANVAS_HEIGHT],
+        });
+
+        pdf.addImage(
+          imageData,
+          "PNG",
+          0,
+          0,
+          CANVAS_WIDTH,
+          CANVAS_HEIGHT
+        );
+
+        pdf.save(`${filename}.pdf`);
+      } else {
+        const link = document.createElement("a");
+
+        link.href = imageData;
+        link.download = `${filename}.${format === "jpeg" ? "jpg" : "png"}`;
+
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+      }
+
+      setSaveMessage(
+        `${format.toUpperCase()} export completed successfully!`
+      );
+      setIsExportMenuOpen(false);
+    } catch (error) {
+      console.error("Canvas export error:", error);
+
+      setSaveMessage(
+        error instanceof Error
+          ? error.message
+          : "Something went wrong while exporting."
+      );
+    }
+  }
+
   const handleLoad = useCallback(async (id: string) => {
     const canvas = canvasRef.current;
 
@@ -1020,15 +1096,68 @@ export default function CanvasWorkspace() {
               {ready ? "Canvas ready" : "Loading canvas..."}
             </span>
 
-            <button
-              type="button"
-              onClick={handleSave}
-              disabled={!ready || isSaving}
-              className="inline-flex items-center gap-2 rounded-full bg-[#89947A] px-4 py-2 text-xs font-semibold text-white transition hover:bg-[#758267] disabled:cursor-not-allowed disabled:opacity-50"
-            >
-              <Save size={15} />
-              {isSaving ? "Saving..." : "Save design"}
-            </button>
+            <div className="flex items-center gap-2">
+              <div className="relative">
+                <button
+                  type="button"
+                  onClick={() => setIsExportMenuOpen((open) => !open)}
+                  disabled={!ready}
+                  aria-haspopup="menu"
+                  aria-expanded={isExportMenuOpen}
+                  className="inline-flex items-center gap-2 rounded-full border border-[#DCDCCF] bg-[#FFFEFA] px-4 py-2 text-xs font-semibold text-[#657257] transition hover:bg-[#E8ECDF] disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  <Download size={15} />
+                  Export
+                </button>
+
+                {isExportMenuOpen && (
+                  <div
+                    role="menu"
+                    className="absolute right-0 top-full z-30 mt-2 w-44 overflow-hidden rounded-xl border border-[#E8E5DC] bg-[#FFFEFA] p-1 shadow-lg"
+                  >
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => handleExport("png")}
+                      className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-xs font-medium text-[#55564D] transition hover:bg-[#E8ECDF]"
+                    >
+                      <FileImage size={16} className="text-[#89947A]" />
+                      Export as PNG
+                    </button>
+
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => handleExport("jpeg")}
+                      className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-xs font-medium text-[#55564D] transition hover:bg-[#E8ECDF]"
+                    >
+                      <FileImage size={16} className="text-[#89947A]" />
+                      Export as JPEG
+                    </button>
+
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => handleExport("pdf")}
+                      className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-xs font-medium text-[#55564D] transition hover:bg-[#E8ECDF]"
+                    >
+                      <FileText size={16} className="text-[#89947A]" />
+                      Export as PDF
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              <button
+                type="button"
+                onClick={handleSave}
+                disabled={!ready || isSaving}
+                className="inline-flex items-center gap-2 rounded-full bg-[#89947A] px-4 py-2 text-xs font-semibold text-white transition hover:bg-[#758267] disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                <Save size={15} />
+                {isSaving ? "Saving..." : "Save design"}
+              </button>
+            </div>
 
             {saveMessage && (
               <p className="text-xs text-[#758267]" role="status">
